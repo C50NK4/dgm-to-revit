@@ -1,0 +1,9 @@
+{
+  // Static site served by Cloudflare Workers static assets. No Worker script needed.
+  "name": "dgm-to-revit",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"
+  }
+}

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DGM → Revit Toposolid points</title>
+<meta name="description" content="Crop and resample GeoTIFF terrain (e.g. German DGM1) and export X,Y,Z points files that Revit Toposolid accepts. Runs entirely in the browser.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>DGM → Revit Toposolid</h1>
+  <span>GeoTIFF terrain → cropped, resampled X,Y,Z points file that Revit accepts. Runs entirely in your browser, offline.</span>
+</header>
+<main>
+  <section id="mapwrap">
+    <canvas id="map"></canvas>
+    <div id="drop"><strong>Drop GeoTIFF terrain tile(s) here</strong><span>e.g. NRW DGM1 <span class="mono">dgm1_32_422_5732_1_nw_2025.tif</span><br>Several adjacent tiles are merged automatically.</span></div>
+    <div id="help" hidden><b>Drag</b> draw area · <b>drag inside / edges</b> move / resize · <b>wheel</b> zoom · <b>right-drag</b> pan · <b>F</b> fit</div>
+    <div id="hud" hidden></div>
+    <div id="legend" hidden></div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>1 · Terrain data</h2>
+      <div class="row">
+        <span class="file"><button>Open GeoTIFF…</button><input id="fileIn" type="file" accept=".tif,.tiff" multiple></span>
+        <span class="muted">or drop files on the map</span>
+      </div>
+      <div id="fileinfo"></div>
+      <div class="row" id="viewopts" hidden>
+        <label class="muted" style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="shade" checked> Hillshade</label>
+        <label class="muted" style="display:flex;gap:5px;align-items:center;flex:1">exaggeration <input type="range" id="exag" min="1" max="10" step="0.5" value="3" style="flex:1"></label>
+      </div>
+    </div>
+
+    <div class="card" id="cArea">
+      <h2>2 · Area <span id="modeBtns" hidden><button class="seg on" id="mSite"><span class="swatch" style="background:var(--site)"></span>Site</button><button class="seg" id="mDetail"><span class="swatch" style="background:var(--detail)"></span>Detail</button></span></h2>
+      <div class="grid2">
+        <label class="f">East min (E)<input type="number" id="e0" step="1"></label>
+        <label class="f">East max<input type="number" id="e1" step="1"></label>
+        <label class="f">North min (N)<input type="number" id="n0" step="1"></label>
+        <label class="f">North max<input type="number" id="n1" step="1"></label>
+      </div>
+      <div class="row muted" id="sizeInfo"></div>
+      <details>
+        <summary class="muted" style="font-weight:500">Set by centre point + size</summary>
+        <div class="grid2" style="margin-top:6px">
+          <label class="f">Centre E<input type="number" id="ce" step="1"></label>
+          <label class="f">Centre N<input type="number" id="cn" step="1"></label>
+          <label class="f">Width (m)<input type="number" id="cw" step="1" value="100"></label>
+          <label class="f">Height (m)<input type="number" id="chh" step="1" value="100"></label>
+        </div>
+        <div class="row"><button id="applyCentre">Apply</button><button id="fullExt">Whole data extent</button></div>
+      </details>
+    </div>
+
+    <div class="card" id="cRaster">
+      <h2>3 · Raster</h2>
+      <div class="grid2">
+        <label class="f">Point spacing (m)<input type="number" id="step" step="0.5" min="0.5" value="1"></label>
+        <label class="f">Max points per file<input type="number" id="maxPts" step="1000" min="500" value="10000"></label>
+      </div>
+      <label class="muted" style="display:flex;gap:6px;align-items:center;margin-top:7px"><input type="checkbox" id="align" checked> Snap points to DGM cell centres (exact heights, no smoothing)</label>
+      <label class="muted" style="display:flex;gap:6px;align-items:center;margin-top:5px"><input type="checkbox" id="useDetail"> Finer detail area (e.g. 1 m around the building, coarse elsewhere)</label>
+      <div class="grid2" id="detailBox" hidden style="margin-top:6px">
+        <label class="f">Detail spacing (m)<input type="number" id="dstep" step="0.5" min="0.5" value="1"></label>
+        <div class="muted" style="align-self:end;padding-bottom:4px">Draw it in <b>Detail</b> mode (step 2).</div>
+        <label class="f">Detail E min<input type="number" id="de0" step="1"></label>
+        <label class="f">Detail E max<input type="number" id="de1" step="1"></label>
+        <label class="f">Detail N min<input type="number" id="dn0" step="1"></label>
+        <label class="f">Detail N max<input type="number" id="dn1" step="1"></label>
+      </div>
+    </div>
+
+    <div class="card" id="cOut">
+      <h2>4 · Export for Revit</h2>
+      <div id="status" class="status warn">Load a GeoTIFF to start.</div>
+      <dl class="summary" id="summary"></dl>
+      <div class="grid2">
+        <label class="f">Origin shift E (→ X=0)<input type="number" id="oe" step="1"></label>
+        <label class="f">Origin shift N (→ Y=0)<input type="number" id="on" step="1"></label>
+        <label class="f">Z shift (subtract)<input type="number" id="oz" step="1" value="0"></label>
+        <label class="f">Decimals<select id="dec"><option>2</option><option selected>3</option></select></label>
+      </div>
+      <label class="muted" style="display:flex;gap:6px;align-items:center;margin:7px 0 4px"><input type="checkbox" id="autoOrigin" checked> Auto origin (south-west corner of area, rounded to 100 m)</label>
+      <label class="muted" style="display:flex;gap:6px;align-items:center;margin:0 0 9px"><input type="checkbox" id="split" checked> Split into tiles of ≤ max points (ZIP) when needed</label>
+      <button class="primary" id="exportBtn" disabled>Download</button>
+      <div class="muted" style="margin-top:6px">Written as <span class="k">X,Y,Z</span> per line: comma separated, decimal point, no header, no BOM, CRLF line ends, metres, local coordinates.</div>
+    </div>
+
+    <div class="card">
+      <h2>5 · In Revit</h2>
+      <ol class="steps" id="steps"><li class="muted">Steps appear once an area is set.</li></ol>
+      <div class="row" style="margin-top:8px"><button id="copySteps" disabled>Copy steps</button></div>
+    </div>
+
+    <div class="card">
+      <details id="checker">
+        <summary>Why didn’t my CSV import? Check / repair a file</summary>
+        <p class="muted" style="margin:8px 0">Open a points file that Revit rejected. It is checked for the usual culprits (semicolons, decimal commas, header rows, point-number columns, UTM-sized coordinates, nodata, too many points) and can be rewritten in the clean format.</p>
+        <span class="file"><button>Open CSV / TXT / XYZ…</button><input id="csvIn" type="file" accept=".csv,.txt,.xyz,.pnezd"></span>
+        <div id="chkOut"></div>
+      </details>
+    </div>
+  </aside>
+</main>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

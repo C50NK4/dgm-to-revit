@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+.dev.vars
+.DS_Store
+# terrain data and exports stay out of the repo
+*.tif
+*.tiff
+*.zip
+/*.csv
